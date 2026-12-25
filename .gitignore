@@ -18,6 +18,7 @@ backups/
 snapshots/
 manifests/
 outputs/
+!src/medlit/outputs/
 reports/
 library/
 workspace.json
