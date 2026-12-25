@@ -1,0 +1,455 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MedLit · Thư viện y văn</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <header>
+    <div class="topbar wrap">
+      <button class="brand" type="button" data-go="home" aria-label="MedLit · Tổng quan">
+        <svg viewBox="0 0 40 40" width="37" height="37" fill="none" aria-hidden="true">
+          <rect width="40" height="40" rx="12" fill="#087970"/>
+          <path d="M8 13q6 0 11 4v14q-5-4-11-4zm24 0q-6 0-11 4v14q5-4 11-4z" fill="white"/>
+          <path d="M20 5v8m-4-4h8" stroke="#a0f5c9" stroke-width="2.7" stroke-linecap="round"/>
+        </svg>MedLit
+      </button>
+      <div class="ws-bar">
+        <a class="btn" href="/?current=1">Nghiên cứu nhanh</a>
+        <label class="choose-ws"><i data-icon="folder"></i><select id="workspace-select" aria-label="Chọn chuyên đề"></select></label>
+        <button type="button" class="btn icon-btn" id="btn-refresh" title="Cập nhật dữ liệu" aria-label="Cập nhật dữ liệu"><i data-icon="refresh"></i></button>
+        <button type="button" class="btn teal" id="btn-new-ws-jump"><i data-icon="plus"></i>Chuyên đề mới</button>
+      </div>
+    </div>
+    <nav class="tabs-nav wrap" aria-label="Chuyên đề" id="main-nav" hidden>
+      <button class="tab-btn active" data-tab="tab-home"><i data-icon="home"></i>Tổng quan</button>
+      <button class="tab-btn" data-tab="tab-search"><i data-icon="search"></i>Tìm bài</button>
+      <button class="tab-btn" data-tab="tab-library"><i data-icon="books"></i>Thư viện</button>
+      <button class="tab-btn" data-tab="tab-lock"><i data-icon="review"></i>Duyệt bài</button>
+      <button class="tab-btn" data-tab="tab-export"><i data-icon="download"></i>Xuất tệp</button>
+      <button class="tab-btn" data-tab="tab-settings"><i data-icon="settings"></i>Cài đặt</button>
+    </nav>
+  </header>
+  <main class="wrap">
+    <div id="loading" role="status">Đang mở MedLit…</div>
+    <section class="empty card" id="empty" hidden>
+      <i data-icon="books"></i>
+      <h1>Tạo chuyên đề đầu tiên</h1>
+      <p>Nhập một chủ đề hoặc câu hỏi nghiên cứu. MedLit sẽ hướng dẫn bạn tìm, chọn và lưu bài báo.</p>
+      <button class="btn teal" data-go="new">Tạo chuyên đề mới</button>
+    </section>
+    <div id="workspace-body" hidden>
+      <section id="ai-panel" class="card" hidden aria-live="polite">
+        <div class="section-title">
+          <h2 id="ai-title"></h2>
+          <button class="btn sm" id="ai-cancel" hidden>Dừng</button>
+          <button class="btn sm" id="ai-close" hidden>Đóng</button>
+        </div>
+        <p id="ai-message"></p>
+        <progress aria-label="Tiến độ AI" id="ai-progress" hidden></progress>
+        <div id="ai-output"></div>
+        <div class="row-actions" id="ai-actions"></div>
+      </section>
+      <div id="job-banner" class="job-banner" role="status">
+        <span id="job-message"></span><span id="job-status-badge"></span>
+      </div>
+      <section id="tab-home" class="tab-panel active">
+        <div class="heading">
+          <h1 id="topic-title"></h1>
+          <details id="sig-strip">
+            <summary id="sig-status"></summary>
+            <div class="meta"><span id="sig-banner-text"></span><span id="ws-meta-right"></span></div>
+          </details>
+        </div>
+        <section class="hero" aria-labelledby="next-title">
+          <div class="hero-body" aria-live="polite">
+            <div class="eyebrow"><span></span>Bước tiếp theo</div>
+            <h2 id="next-title"></h2>
+            <p id="next-description"></p>
+            <div class="row-actions" id="next-actions"></div>
+          </div>
+          <svg class="art" viewBox="0 0 375 235" fill="none" aria-hidden="true">
+            <g stroke="#a4e3ce" stroke-opacity=".21">
+              <circle cx="202" cy="127" r="107"/><circle cx="202" cy="127" r="138"/><circle cx="202" cy="127" r="171"/>
+            </g>
+            <g transform="rotate(-13 186 120)">
+              <rect x="110" y="36" width="123" height="163" rx="11" fill="#479c91" stroke="#82c7b5"/>
+              <path d="M125 56h67m-67 10h38" stroke="#9cdcca" stroke-width="3" stroke-linecap="round"/>
+            </g>
+            <g transform="rotate(8 208 121)">
+              <rect x="145" y="38" width="122" height="164" rx="10" fill="#092f32" opacity=".3"/>
+              <rect x="141" y="32" width="122" height="164" rx="10" fill="#e8fff6"/>
+              <rect x="156" y="47" width="28" height="28" rx="6" fill="#157e76"/>
+              <path d="M170 54v14m-7-7h14" stroke="#fff" stroke-width="4" stroke-linecap="round"/>
+              <path d="M194 55h50m-50 11h31" stroke="#408c84" stroke-width="5" stroke-linecap="round"/>
+              <path d="M158 91h87m-87 11h66m-66 12h81m-81 11h50m-50 44h55m-55 10h80" stroke="#a7d1c8" stroke-width="4" stroke-linecap="round"/>
+              <path d="M155 148h13l6-11 9 22 7-13h21" stroke="#1d9987" stroke-width="3" stroke-linejoin="round"/>
+            </g>
+            <path d="m273 158 35 35" stroke="#183f44" stroke-width="16" stroke-linecap="round"/>
+            <path d="m280 165 28 28" stroke="#a6efd3" stroke-width="12" stroke-linecap="round"/>
+            <circle cx="249" cy="134" r="43" fill="#0c504e"/>
+            <circle cx="249" cy="134" r="37" fill="#c0f3da" stroke="#fcfffc" stroke-width="5"/>
+            <path d="m233 134 11 11 21-23" stroke="#087868" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+            <path d="M68 101h16m-8-8v16m229-47h18m-9-9v18M97 177h10m-5-5v10" stroke="#ade8cd" stroke-width="2.5" stroke-linecap="round"/>
+            <circle cx="100" cy="48" r="4" fill="#bffadc"/><circle cx="335" cy="144" r="4" fill="#9dd7bf"/>
+          </svg>
+        </section>
+        <div class="overview">
+          <section class="card">
+            <div class="section-title"><h2>Tiến độ thu thập</h2><button class="link" data-go="library">Mở thư viện <i data-icon="arrow"></i></button></div>
+            <div id="stats"></div>
+          </section>
+          <section class="card"><h2>Các bước thực hiện</h2><ol id="steps"></ol></section>
+        </div>
+      </section>
+
+      <section id="tab-search" class="tab-panel">
+        <h1>Tìm bài</h1>
+        <div class="card" id="search-card">
+          <h2>Câu hỏi nghiên cứu</h2>
+          <div class="field">
+            <textarea id="prot-question" aria-label="Câu hỏi nghiên cứu" rows="2" placeholder="Bạn muốn tìm hiểu điều gì?"></textarea>
+          </div>
+          <div class="field">
+            <label for="prot-mcp-query">Từ khóa tìm kiếm</label>
+            <input id="prot-mcp-query" placeholder="Ví dụ: heart failure SGLT2 inhibitors">
+            <small>Nên dùng từ khóa tiếng Anh để tìm trên PubMed và các nguồn quốc tế.</small>
+          </div>
+          <details id="advanced-search">
+            <summary>Chiến lược tìm kiếm nâng cao</summary>
+            <div class="field">
+              <label for="prot-framework">Khung nghiên cứu</label>
+              <select id="prot-framework">
+                <option value="CHARMS-PF">CHARMS-PF · Tiên lượng, chỉ dấu sinh học</option>
+                <option value="PICO">PICO · Can thiệp điều trị</option>
+                <option value="PIRD">PIRD · Độ chính xác chẩn đoán</option>
+                <option value="TRIPOD+AI">TRIPOD+AI · Mô hình dự báo</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="prot-pubmed-query">Câu tìm kiếm riêng cho PubMed</label>
+              <textarea id="prot-pubmed-query" rows="3" placeholder="Để trống để dùng từ khóa ở trên"></textarea>
+            </div>
+          <div class="grid-2">
+            <div class="field"><label for="include-rules">Tiêu chí chọn · Mỗi dòng một tiêu chí</label><textarea id="include-rules" rows="4"></textarea></div>
+            <div class="field"><label for="exclude-rules">Tiêu chí loại · Mỗi dòng một tiêu chí</label><textarea id="exclude-rules" rows="4"></textarea></div>
+          </div>
+          </details>
+          <p class="muted" id="search-hint"></p>
+          <div class="row-actions">
+            <button class="btn teal" id="btn-run-search"><i data-icon="search"></i>Tìm bài</button>
+            <button class="btn" id="btn-save-protocol">Lưu câu hỏi và chiến lược</button>
+          </div>
+          <div class="ai-plan">
+            <button class="btn" data-go="plan" id="ai-plan">AI đề xuất chiến lược</button>
+            <small id="ai-plan-note">Gửi câu hỏi và khung nghiên cứu cho Codex. Bạn xem bản nháp trước khi dùng.</small>
+          </div>
+        </div>
+        <div class="card" id="import-card">
+          <h2>Nhập tài liệu có sẵn</h2>
+          <div class="dropzone" id="report-dropzone">
+            <strong>Thả báo cáo AI hoặc danh mục trích dẫn vào đây</strong>
+            <p class="muted">Hỗ trợ Word, PDF, HTML, Markdown, TXT, RIS, BibTeX và NBIB. Để thêm toàn văn, vào Thư viện.</p>
+            <div class="row-actions centered">
+              <select id="report-source-tool" class="inline-select" aria-label="Nguồn báo cáo AI">
+                <option value="chatgpt">ChatGPT Deep Research</option>
+                <option value="gemini">Gemini Deep Research</option>
+                <option value="notebooklm">NotebookLM</option>
+                <option value="other_ai">Nguồn khác</option>
+              </select>
+              <input type="file" id="report-file-input" accept=".md,.docx,.pdf,.html,.htm,.txt,.ris,.bib,.nbib" hidden>
+              <button class="btn" id="btn-pick-report">Chọn tệp</button>
+            </div>
+          </div>
+          <details>
+            <summary>Soạn yêu cầu cho Deep Research</summary>
+            <p class="muted">Dùng câu hỏi đã lưu để soạn yêu cầu. Sau khi sao chép, dán vào công cụ bạn chọn.</p>
+            <div class="row-actions"><button class="btn" id="btn-copy-chatgpt">Sao chép cho ChatGPT</button>
+            <button class="btn" id="btn-copy-gemini">Sao chép cho Gemini</button></div>
+          </details>
+        </div>
+        <div class="card" id="download-card">
+          <h2>Tìm bản toàn văn</h2><p id="download-hint" class="muted"></p>
+          <button class="btn teal" id="btn-run-download"><i data-icon="download"></i>Tìm và tải toàn văn</button>
+        </div>
+      </section>
+      <section id="tab-settings" class="tab-panel"><h1>Cài đặt</h1>
+        <div class="card">
+          <h2>Trợ lý AI</h2>
+          <p id="ai-settings"></p>
+          <p class="muted">MedLit dùng tài khoản Codex trên máy và hạn mức của tài khoản này. Bài chưa được xác nhận hoặc không cho phép chia sẻ sẽ được bỏ qua. AI chỉ nhận nội dung toàn văn khi bạn cấp quyền. Hãy kiểm tra kết quả trước khi chốt.</p>
+        </div>
+      <div class="card">
+        <h2>Nguồn tìm kiếm và Zotero</h2>
+          <div style="margin-top:14px;">
+            <div class="grid-2">
+              <div class="field">
+                <label for="cfg-unpaywall">Unpaywall Email (bắt buộc để mở nguồn Unpaywall OA)</label>
+                <input id="cfg-unpaywall" placeholder="bacsi@benhvien.vn">
+              </div>
+              <div class="field">
+                <label for="cfg-zotero">Thư mục Zotero cục bộ (chỉ đọc bản sao tạm, không ghi đè DB)</label>
+                <input id="cfg-zotero" placeholder="C:\Users\...\Zotero">
+              </div>
+              <div class="field">
+                <label for="cfg-openalex">OpenAlex API Key (miễn phí — để trống nếu giữ khóa cũ)</label>
+                <input id="cfg-openalex" type="password" placeholder="Nhập mới để lưu vào ~/.medlit/config.toml">
+              </div>
+              <div class="field">
+                <label for="cfg-ncbi">NCBI PubMed API Key (tùy chọn, nâng lên 10 req/s)</label>
+                <input id="cfg-ncbi" type="password" placeholder="Nhập mới để lưu">
+              </div>
+              <div class="field">
+                <label for="cfg-s2">Semantic Scholar API Key (tùy chọn)</label>
+                <input id="cfg-s2" type="password" placeholder="Nhập mới để lưu">
+              </div>
+            </div>
+            <div class="row-actions">
+              <button type="button" class="btn primary" id="btn-save-settings">Lưu cấu hình cục bộ</button>
+              <button type="button" class="btn" id="btn-check-doctor">Kiểm tra cấu hình</button>
+            </div>
+            <div id="doctor-output" class="callout" style="margin-top:12px; display:none;"></div>
+          </div>
+
+      </div>
+    </section>
+
+
+      <section id="tab-library" class="tab-panel">
+        <div class="section-title"><h1>Thư viện</h1>
+          <div class="row-actions"><button class="btn" id="btn-quick-xlsx"><i data-icon="download"></i>Excel bài thiếu</button>
+          <button class="btn teal" id="btn-pick-pdfs"><i data-icon="plus"></i>Thêm PDF</button></div>
+        </div>
+        <div class="card compact" id="pdf-dropzone">
+          <div class="row-actions">
+            <i data-icon="upload"></i><span>Thả PDF vào đây để ghép với bài báo.</span>
+            <input type="file" id="pdf-multi-input" accept=".pdf" multiple hidden>
+            <input type="file" id="pdf-folder-input" webkitdirectory directory multiple hidden>
+            <button class="link" id="btn-pick-pdf-folder">Chọn thư mục</button>
+            <button class="link" id="btn-open-local-modal">Thêm tài liệu không DOI</button>
+          </div>
+        </div>
+        <div class="card library">
+          <div class="filter-bar">
+            <div class="filter-pills" id="filter-pills">
+              <button class="pill" data-filter="all">Tất cả</button>
+              <button class="pill" data-filter="l4_ready">Có toàn văn</button>
+              <button class="pill" data-filter="missing_all">Thiếu toàn văn</button>
+              <button class="pill" data-filter="blocking">P1 cần xử lý</button>
+            </div>
+            <select id="more-filter" aria-label="Bộ lọc khác">
+              <option value="">Lọc thêm</option>
+              <option value="ai_recent" id="ai-recent" hidden>Kết quả AI vừa chạy</option>
+              <option value="unscreened">Chờ lọc tóm tắt</option>
+              <option value="pending_ft">Chờ duyệt toàn văn</option>
+              <option value="p1_missing">Tất cả P1 thiếu toàn văn</option>
+              <option value="p2_missing">P2 thiếu toàn văn</option>
+              <option value="warnings">Cần kiểm tra</option>
+              <option value="audit_sample">Mẫu kiểm tra bài loại</option>
+              <option value="included_all">Bài chưa loại</option>
+              <option value="excluded">Bài đã loại</option>
+            </select>
+            <input id="paper-search" type="search" aria-label="Tìm trong thư viện" placeholder="Tên bài, tác giả, DOI, PMID…">
+          </div>
+          <div id="filter-help" class="muted"></div>
+          <div class="section-title result-info"><span id="result-count" aria-live="polite"></span><button class="link" data-go="library">Bỏ bộ lọc</button></div>
+          <div id="paper-list"></div>
+          <div id="pager" class="row-actions centered">
+            <button class="btn sm" id="prev-page">Trang trước</button><span id="page-count"></span>
+            <button class="btn sm" id="next-page">Trang sau</button>
+          </div>
+        </div>
+        <div class="card">
+          <details>
+            <summary>Thống kê theo nguồn và sơ đồ PRISMA</summary>
+            <div class="grid-2" style="margin-top:12px;">
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>Nguồn</th><th>Bài duy nhất</th><th>Tìm riêng</th><th>P1 riêng</th><th>Có toàn văn</th><th>Lệch/Ảo</th></tr></thead>
+                <tbody id="prov-tbody"></tbody>
+              </table>
+            </div>
+            <div id="prisma-summary-box" class="callout"></div>
+          </div>
+        </details>
+      </div>
+    </section>
+
+
+
+      <section id="tab-lock" class="tab-panel">
+        <h1>Duyệt bài</h1>
+        <div class="card" id="review-card">
+          <h2 id="review-heading">Sàng lọc toàn văn</h2>
+          <div id="consent-status-box" aria-live="polite"></div>
+          <div class="row-actions" id="consent-choices">
+            <button class="btn teal" id="btn-consent-run" data-go="consent-run" hidden>Cho phép AI đọc và sàng lọc ngay</button>
+            <button class="btn" id="btn-consent-no">Tôi sẽ tự duyệt</button>
+            <button class="link" id="btn-consent-yes">Chỉ cấp quyền, chưa chạy</button>
+          </div>
+          <div class="row-actions" id="review-actions"></div>
+        </div>
+        <div class="card">
+          <h2>Chốt bộ tài liệu</h2>
+          <div id="lock-readiness-box"></div>
+          <details id="sign-options">
+            <summary>Chữ ký cá nhân và quyền sử dụng tài liệu</summary>
+            <div class="grid-2">
+              <div>
+                <h3>Chữ ký cá nhân</h3>
+                <p class="muted">Chỉ cần tạo khóa Ed25519 một lần. Ghi lại mã nhận dạng khóa ở nơi khác và tự giữ mật khẩu.</p>
+                <div id="key-info-panel"></div>
+              </div>
+              <div>
+                <h3>Ký và lưu phiên bản mới</h3>
+                <p class="muted">Quyền phân tích sâu và tải lên NotebookLM là tùy chọn, tách biệt với quyền sàng lọc.</p>
+                <div class="checkbox-row"><input type="checkbox" id="chk-approve-corpus"><label for="chk-approve-corpus">Tôi chốt danh sách bài, tệp và tài liệu còn thiếu thành một phiên bản cố định.</label></div>
+                <div class="checkbox-row"><input type="checkbox" id="chk-allow-ai"><label for="chk-allow-ai">Cho phép gửi tài liệu được phép chia sẻ cho AI để phân tích sâu.</label></div>
+                <div class="checkbox-row"><input type="checkbox" id="chk-allow-nlm"><label for="chk-allow-nlm">Cho phép tải các PDF đủ điều kiện lên NotebookLM.</label></div>
+                <div class="field"><label for="lock-passphrase">Mật khẩu ký</label><input id="lock-passphrase" type="password" autocomplete="off"></div>
+                <button class="btn primary" id="btn-lock-corpus" disabled>Ký và chốt bộ tài liệu</button>
+              </div>
+            </div>
+          </details>
+        </div>
+        <details class="card" id="history">
+          <summary>Phiên bản đã ký và kiểm tra chữ ký</summary>
+          <div class="row-actions" style="margin-bottom:12px;">
+          <input id="verify-expected-fp" class="search-box" aria-label="Mã nhận dạng khóa" placeholder="Nhập mã nhận dạng khóa đã lưu">
+          <button type="button" class="btn primary" id="btn-verify-sigs">Kiểm tra chữ ký</button>
+        </div>
+        <div id="verify-sigs-result" class="callout" style="display:none;"></div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Phiên bản</th><th>Trạng thái</th><th>Chữ ký</th><th>Số bài chốt</th><th>3 Quyền đồng ý</th><th>Fingerprint</th><th>Thời gian</th></tr></thead>
+            <tbody id="corpus-versions-tbody"></tbody>
+          </table>
+        </div>
+      </details>
+      </section>
+      <section id="tab-export" class="tab-panel">
+      <h1>Xuất tệp</h1><div class="card"><h2>Chọn định dạng cần dùng</h2>
+        <div class="export-grid">
+          <div class="export-card">
+            <div><h3>Excel · Bài thiếu</h3><p class="muted">Danh mục bài cần bổ sung, thư viện và thống kê PRISMA.</p></div>
+            <button type="button" class="btn primary" data-export="xlsx">Tải xuống .xlsx</button>
+          </div>
+          <div class="export-card">
+            <div><h3>Báo cáo ngoại tuyến</h3><p class="muted">Bản báo cáo tiếng Việt mở ngoại tuyến trên mọi trình duyệt để gửi đồng nghiệp xem nhanh.</p></div>
+            <button type="button" class="btn primary" data-export="html">Tải xuống .html</button>
+          </div>
+          <div class="export-card">
+            <div><h3>Bài thiếu dạng CSV</h3><p class="muted">Định dạng bảng phẳng UTF-8 BOM tiện mở bằng Excel hoặc nhập vào công cụ khác.</p></div>
+            <button type="button" class="btn" data-export="csv">Tải xuống .csv</button>
+          </div>
+          <div class="export-card">
+            <div><h3>Zotero và EndNote</h3><p class="muted">Nhập trực tiếp toàn bộ bài giữ lại vào một Collection trong Zotero hoặc EndNote.</p></div>
+            <button type="button" class="btn teal" data-export="ris">Tải xuống .ris</button>
+          </div>
+          <div class="export-card">
+            <div><h3>BibTeX</h3><p class="muted">Trích dẫn sạch DOI/PMID chuẩn cho bản thảo LaTeX, Overleaf và Pandoc.</p></div>
+            <button type="button" class="btn teal" data-export="bib">Tải xuống .bib</button>
+          </div>
+          <div class="export-card">
+            <div><h3>Deep Research</h3><p class="muted">Yêu cầu nghiên cứu cho ChatGPT và Gemini.</p></div>
+            <button type="button" class="btn" data-export="prompt-pack">Tải xuống .md</button>
+          </div>
+        </div>
+      </div>
+
+      <details class="card"><summary>Đo độ bao phủ với danh sách chuẩn</summary><p class="muted">Chỉ dùng danh sách chuẩn độc lập sau khi đã chốt tìm kiếm và sàng lọc.</p>
+        <div class="row-actions">
+          <input type="file" id="gold-file-input" accept=".json,.ris,.bib,.nbib,.md,.txt">
+          <button type="button" class="btn primary" id="btn-run-recall">Đo Recall độc lập</button>
+        </div>
+        <div id="recall-result-box" class="callout" style="margin-top:14px; display:none;"></div>
+      </details>
+      </section>
+    </div>
+  </main>
+  <dialog id="new-dialog" aria-labelledby="new-heading">
+    <form id="new-form">
+      <h2 id="new-heading">Chuyên đề mới</h2>
+      <div class="field"><label for="new-title">Chủ đề hoặc câu hỏi nghiên cứu</label>
+        <textarea id="new-title" required minlength="3" rows="3" autofocus placeholder="Ví dụ: Vai trò của PET/CT trong ung thư thực quản"></textarea>
+      </div>
+      <details id="new-more"><summary>Thông tin bổ sung</summary>
+        <div class="field"><label for="new-question">Câu hỏi chi tiết (nếu có)</label><textarea id="new-question" rows="2"></textarea></div>
+        <div class="field"><label for="new-slug">Tên thư mục lưu trên máy</label><input id="new-slug" placeholder="Tạo tự động theo chủ đề"></div>
+      </details>
+      <p id="create-error" role="alert"></p>
+      <div class="row-actions"><button type="submit" class="btn teal" id="btn-create-ws">Tạo chuyên đề</button><button type="button" class="btn" data-close>Hủy</button></div>
+    </form>
+  </dialog>
+  <dialog id="copy-dialog" aria-labelledby="copy-heading">
+    <h2 id="copy-heading">Gửi yêu cầu cho AI</h2>
+    <p id="copy-help">Sao chép nội dung dưới đây rồi dán vào Codex hoặc Antigravity. MedLit không tự gửi tin nhắn.</p>
+    <div class="field"><textarea id="copy-text" rows="7" readonly aria-label="Nội dung sao chép"></textarea></div>
+    <div class="row-actions"><button class="btn teal" id="copy-confirm">Sao chép</button><button class="btn" data-close>Đóng</button></div>
+    <p id="copy-result" role="status"></p>
+  </dialog>
+  <!-- Hidden per-row single PDF picker -->
+  <input type="file" id="single-pdf-input" accept=".pdf" hidden>
+
+  <!-- ==================== MODAL: CONFIRM STAGED LOW-CONFIDENCE PDF ==================== -->
+  <div id="modal-staged" class="modal-backdrop">
+    <div class="modal">
+      <div class="modal-head">
+        <h3>⚠️ Xác nhận thủ công tệp PDF có độ tin cậy ghép thấp</h3>
+        <button type="button" class="btn sm" id="btn-close-staged">Đóng</button>
+      </div>
+      <div id="staged-list"></div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: ADD LOCAL NON-DOI PAPER ==================== -->
+  <div id="modal-local" class="modal-backdrop">
+    <div class="modal">
+      <div class="modal-head">
+        <h3>+ Thêm Tài Liệu Địa Phương / Tiếng Việt (Không có DOI)</h3>
+        <button type="button" class="btn sm" id="btn-close-local">Đóng</button>
+      </div>
+      <p class="muted">Hãy đính kèm tệp gốc. Bạn có thể ký xác nhận nguồn sau khi kiểm tra.</p>
+      <div class="field"><label>Tiêu đề bài báo / luận án *</label><input id="loc-title"></div>
+      <div class="grid-2">
+        <div class="field"><label>Tác giả (ngăn cách bằng dấu ;)</label><input id="loc-authors" placeholder="Nguyễn Văn A; Trần Thị B"></div>
+        <div class="field"><label>Năm xuất bản</label><input id="loc-year" type="number" placeholder="2025"></div>
+      </div>
+      <div class="grid-2">
+        <div class="field"><label>Tạp chí / Cơ sở xuất bản</label><input id="loc-journal" placeholder="Tạp chí Y học Việt Nam"></div>
+        <div class="field"><label>Mức ưu tiên</label><select id="loc-priority"><option value="P1">P1</option><option value="P2" selected>P2</option><option value="P3">P3</option><option value="P4">P4</option></select></div>
+      </div>
+      <div class="field"><label>Tệp PDF / tài liệu gốc bắt buộc *</label><input id="loc-file" type="file" accept=".pdf,.docx,.txt"></div>
+      <div class="field"><label>Ghi chú</label><input id="loc-notes"></div>
+      <button type="button" class="btn teal" id="btn-submit-local">Lưu để xác minh</button>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: SIGN LOCAL PAPER ED25519 ==================== -->
+  <div id="modal-sign-local" class="modal-backdrop">
+    <div class="modal">
+      <div class="modal-head">
+        <h3>🔑 Ký Ed25519 Xác Nhận Tài Liệu Địa Phương</h3>
+        <button type="button" class="btn sm" id="btn-close-sign-local">Đóng</button>
+      </div>
+      <p id="sign-local-paper-title" style="font-weight:600;"></p>
+      <input type="hidden" id="sign-local-paper-id">
+      <div class="field"><label>Ghi chú xác minh nguồn gốc</label><input id="sign-local-note" placeholder="Đã kiểm tra bản in/PDF gốc của Tạp chí Y học Việt Nam"></div>
+      <div class="field"><label>Passphrase khóa Ed25519</label><input id="sign-local-passphrase" type="password"></div>
+      <button type="button" class="btn primary" id="btn-confirm-sign-local">Ký xác nhận</button>
+    </div>
+  </div>
+
+  <div role="status" id="toast" class="toast"></div>
+
+  <script>
+    window.__MEDLIT_TOKEN__ = {{MEDLIT_UI_TOKEN_JSON}};
+    window.__MEDLIT_INITIAL_WORKSPACE__ = {{MEDLIT_INITIAL_WORKSPACE_JSON}};
+  </script>
+  <script src="/static/guide.js"></script>
+  <script src="/static/app.js"></script>
+</body>
+</html>

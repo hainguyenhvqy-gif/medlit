@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>MedLit · Nghiên cứu y văn</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/static/research.css">
+</head>
+<body>
+  <header>
+    <div class="bar">
+      <a class="brand" href="/?new=1" aria-label="MedLit · Câu hỏi mới">
+        <svg viewBox="0 0 40 40" width="36" height="36" fill="none" aria-hidden="true">
+          <rect width="40" height="40" rx="12" fill="#087970"/>
+          <path d="M8 13q6 0 11 4v14q-5-4-11-4zm24 0q-6 0-11 4v14q5-4 11-4z" fill="white"/>
+          <path d="M20 5v8m-4-4h8" stroke="#a0f5c9" stroke-width="2.7" stroke-linecap="round"/>
+        </svg>MedLit
+      </a>
+      <nav>
+        <a href="/?new=1" class="new" id="new" hidden>＋ Câu hỏi mới</a>
+        <select id="history" aria-label="Câu hỏi đã lưu"><option value="">Câu hỏi đã lưu</option></select>
+        <a id="advanced" href="/advanced">Nâng cao</a>
+      </nav>
+    </div>
+  </header>
+  <main>
+    <div role="alert" id="message" hidden></div>
+    <section id="home" class="home">
+      <div class="kicker">NGHIÊN CỨU Y VĂN</div>
+      <h1>Bạn muốn tìm hiểu điều gì?</h1>
+      <p class="lead">MedLit tìm bài và lọc tài liệu. Bạn chỉ cần bổ sung những PDF mình có.</p>
+      <form class="ask" id="ask">
+        <textarea id="question" aria-label="Câu hỏi nghiên cứu" maxlength="3500" required minlength="3" placeholder="Ví dụ, một nghiên cứu radiomics PET/CT cần thực hiện những bước nào?" rows="3"></textarea>
+        <div class="row">
+          <span class="small">Có thể hỏi bằng tiếng Việt</span>
+          <button class="primary" id="start">Bắt đầu nghiên cứu <span aria-hidden="true">→</span></button>
+        </div>
+      </form>
+      <p class="small privacy">Codex nhận câu hỏi và tóm tắt để tìm bài. Bạn quyết định khi nào AI được đọc toàn văn.</p>
+      <p class="small" style="margin-top:10px"><a href="/static/MedLit-Huong-dan-nhanh.pdf" target="_blank" rel="noopener">Hướng dẫn cho người mới · PDF 1 trang</a></p>
+      <div id="recent" hidden>
+        <h2>Gần đây</h2>
+        <div id="recent-list"></div>
+      </div>
+    </section>
+    <section id="workspace" hidden>
+      <div class="kicker" id="stage"></div>
+      <h1 id="title"></h1>
+      <div id="content"></div>
+    </section>
+  </main>
+  <script>
+    window.__MEDLIT_TOKEN__ = {{MEDLIT_UI_TOKEN_JSON}};
+    window.__MEDLIT_INITIAL_WORKSPACE__ = {{MEDLIT_INITIAL_WORKSPACE_JSON}};
+  </script>
+  <script src="/static/research.js"></script>
+</body>
+</html>

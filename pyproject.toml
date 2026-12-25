@@ -1,0 +1,48 @@
+[build-system]
+requires = ["hatchling>=1.25.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "medlit"
+version = "0.2.0"
+description = "Standalone cross-platform Deep Research & Literature Grounding Skill Engine"
+readme = "README.md"
+requires-python = ">=3.12"
+license = { text = "MIT" }
+dependencies = [
+    "paper-search-mcp @ git+https://github.com/openags/paper-search-mcp.git@cab1b5cc276a0cd004a0044003926a6440088049",
+    "python-docx>=1.1.2",
+    "pymupdf>=1.24.10",
+    "cryptography>=43.0.0",
+    "openpyxl>=3.1.5",
+    "defusedxml>=0.7.1",
+    "lxml>=5.3.0",
+    "httpx>=0.28.1",
+    "pydantic>=2.9.0",
+    "fastapi>=0.115.0",
+    "uvicorn>=0.32.0",
+    "python-multipart>=0.0.12",
+    "tomli-w>=1.1.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.3.0",
+    "pytest-asyncio>=0.24.0",
+    "playwright>=1.57",
+]
+
+[project.scripts]
+medlit = "medlit.interfaces.cli:main"
+
+[tool.hatch.metadata]
+allow-direct-references = true
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/medlit"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+addopts = "-q"
+asyncio_default_fixture_loop_scope = "function"
