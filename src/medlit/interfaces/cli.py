@@ -39,7 +39,7 @@ from ..domain.enums import (
     ScreeningDecision,
     ScreeningStage,
 )
-from ..domain.models import UNSIGNED_BANNER, CliStateEnvelope
+from ..domain.models import UNSIGNED_BANNER, CliStateEnvelope, PaperRecord
 from ..domain.state_machine import StateTransitionError, unresolved_p1_papers
 from ..integrations.paper_search_adapter import (
     search_pubmed_eutilities_structured,
@@ -47,7 +47,7 @@ from ..integrations.paper_search_adapter import (
     verify_and_enrich_workspace_papers,
 )
 from ..outputs.bib_exporter import export_bibtex_and_ris
-from ..outputs.missing_exporter import export_missing_and_prisma_bundle
+from ..outputs.missing_exporter import export_missing_and_prisma_bundle, missing_sort_key
 from ..security.signing import generate_researcher_keypair, get_researcher_key_info
 from ..storage.database import (
     DuplicateWorkspaceUuidError,
@@ -77,25 +77,49 @@ def _agent_source_paths(ws, paper) -> list[str]:
     return paths
 
 
-def _review_payload(ws: MedLitWorkspace, limit: int) -> dict[str, Any]:
+def _needs_pdf(p: PaperRecord) -> bool:
+    return (
+        p.screening_decision == ScreeningDecision.INCLUDED
+        and p.evidence_access_level != EvidenceAccessLevel.L4_FULLTEXT_VALIDATED
+        and p.p1_missing_resolution != P1MissingResolution.ACCEPT_ABSTRACT_ONLY_WITH_LIMITATION
+    )
+
+
+def _shareable_fulltext(p: PaperRecord) -> bool:
     from .ai_jobs import allowed
 
+    return (
+        p.screening_decision == ScreeningDecision.INCLUDED
+        and p.evidence_access_level == EvidenceAccessLevel.L4_FULLTEXT_VALIDATED
+        and allowed(p)
+        and p.metadata_verification_status == MetadataVerificationStatus.VERIFIED_ACADEMIC
+        and not {IntegrityFlag.RETRACTED, IntegrityFlag.EXPRESSION_OF_CONCERN}.intersection(p.integrity_flags)
+    )
+
+
+def _review_payload(ws: MedLitWorkspace, limit: int | None) -> dict[str, Any]:
     papers = ws.list_papers()
     retained = [p for p in papers if p.screening_decision == ScreeningDecision.INCLUDED]
     full = [p for p in retained if p.evidence_access_level == EvidenceAccessLevel.L4_FULLTEXT_VALIDATED]
     missing = [p for p in retained if p.evidence_access_level != EvidenceAccessLevel.L4_FULLTEXT_VALIDATED]
-    pending = [p for p in missing if p.p1_missing_resolution != P1MissingResolution.ACCEPT_ABSTRACT_ONLY_WITH_LIMITATION]
-    pending.sort(key=lambda p: (p.effective_priority.value, p.paper_id))
+    pending = [p for p in missing if _needs_pdf(p)]
+    pending.sort(key=missing_sort_key)
+    with_abstract = sum(bool(p.abstract.strip()) for p in pending)
     rows = []
-    for p in pending[:limit]:
+    for number, p in enumerate(pending[:limit], 1):
         link = None
+        pmc = f"https://pmc.ncbi.nlm.nih.gov/articles/{p.pmcid}/" if (
+            p.pmcid and p.pmcid.startswith("PMC") and p.pmcid[3:].isdigit()
+        ) else None
         if p.doi and p.doi.startswith("10.") and "/" in p.doi:
             link = "https://doi.org/" + quote(p.doi, safe="/")
         elif p.pmid and p.pmid.isdigit():
             link = f"https://pubmed.ncbi.nlm.nih.gov/{p.pmid}/"
         rows.append({
+            "number": number, "first_author": p.authors[0] if p.authors else "",
+            "pmid": p.pmid, "pmc_link": pmc, "integrity_flags": [f.value for f in p.integrity_flags],
             "paper_id": p.paper_id, "title": p.title, "year": p.year,
-            "priority": p.effective_priority.value, "link": link, "doi": p.doi,
+            "priority": p.effective_priority.value, "link": link or pmc, "doi": p.doi,
             "download_status": p.download_status.value,
             "metadata_status": p.metadata_verification_status.value,
             "has_abstract": bool(p.abstract.strip()), "reason": p.priority_rationale or p.screening_reason,
@@ -112,18 +136,20 @@ def _review_payload(ws: MedLitWorkspace, limit: int) -> dict[str, Any]:
         "counts": {
             "found": len(papers), "retained": len(retained), "fulltext": len(full),
             "missing_fulltext": len(missing), "pending_pdf": len(pending),
+            "pending_with_abstract": with_abstract,
+            "pending_without_abstract": len(pending) - with_abstract,
             "kept_as_abstract": len(missing) - len(pending),
             "unscreened": sum(p.screening_stage == ScreeningStage.UNSCREENED for p in papers),
             "awaiting_human_decision": sum(
                 p.screening_decision == ScreeningDecision.PENDING and p.screening_stage != ScreeningStage.UNSCREENED
                 for p in papers
             ),
-            "fulltext_shareable": sum(
-                allowed(p) and p.metadata_verification_status == MetadataVerificationStatus.VERIFIED_ACADEMIC
-                and not {IntegrityFlag.RETRACTED, IntegrityFlag.EXPRESSION_OF_CONCERN}.intersection(p.integrity_flags)
-                for p in full
-            ),
+            "fulltext_shareable": sum(_shareable_fulltext(p) for p in full),
         },
+        "pending_by_priority": {
+            tier.value: sum(p.effective_priority == tier for p in pending) for tier in PriorityTier
+        },
+        "missing_truncated": len(rows) < len(pending),
         "fulltext_consent": {"true": True, "false": False}.get(ws.get_meta("ai_fulltext_screening_consent", "")),
         "missing": rows,
         "exports": {
@@ -141,6 +167,8 @@ def _build_workspace_envelope(
     *,
     payload: dict[str, Any] | None = None,
     override_state: EnvelopeState | None = None,
+    review: dict[str, Any] | None = None,
+    proceed_with_available: bool = False,
 ) -> CliStateEnvelope:
     rev_num, rev_id = ws.get_head_revision()
     disc_state = ws.get_discovery_state()
@@ -184,19 +212,42 @@ def _build_workspace_envelope(
         else:
             next_action = "DOWNLOAD_LEGAL_FULLTEXTS"
             next_argv = ["medlit", "download", "--workspace", ws_arg, "--json"]
-    elif disc_state == DiscoveryState.AWAITING_FULLTEXT_SCREENING_CONSENT:
-        env_state = EnvelopeState.ASK_USER
-        l4_ready = sum(
-            1
-            for p in papers
-            if p.evidence_access_level == EvidenceAccessLevel.L4_FULLTEXT_VALIDATED
-            and p.screening_decision != ScreeningDecision.EXCLUDED
+    elif (
+        (
+            disc_state == DiscoveryState.AWAITING_FULLTEXT_SCREENING_CONSENT
+            or (disc_state == DiscoveryState.AWAITING_USER_REVIEW
+                and not ws.get_meta("ai_fulltext_screening_consent", ""))
         )
+        and not proceed_with_available
+        and any(_needs_pdf(p) for p in papers)
+    ):
+        # Show the actual list before requesting a decision. The full-text consent gate stays closed.
+        if review is None or review["missing_truncated"]:
+            next_action = "REVIEW_MISSING_PDFS"
+            next_argv = ["medlit", "review", "--workspace", ws_arg, "--json"]
+        else:
+            env_state = EnvelopeState.ASK_USER
+            next_action = "AWAIT_USER_PDF_DECISION"
+            next_argv = []
+            ask_user = {
+                "question": (
+                    f"Còn {review['counts']['pending_pdf']} bài cần bổ sung toàn văn. "
+                    "Bạn muốn gửi thêm PDF hay tiếp tục với các tài liệu hiện có?"
+                ),
+                "options": [
+                    "Tôi sẽ gửi PDF hoặc đường dẫn tệp",
+                    "Tôi muốn xử lý từng bài theo số trong danh sách",
+                    "Tiếp tục với tài liệu hiện có",
+                ],
+            }
+    elif disc_state == DiscoveryState.AWAITING_FULLTEXT_SCREENING_CONSENT and (
+        l4_ready := sum(_shareable_fulltext(p) for p in papers)
+    ):
+        env_state = EnvelopeState.ASK_USER
         ask_user = {
             "question": (
-                f"Đã thu thập được {l4_ready} bài toàn văn hợp lệ (L4). "
-                f"Bạn có đồng ý cho AI đọc nội dung toàn văn các bài này để sàng lọc vòng FULLTEXT_SCREENING không? "
-                f"(Lưu ý: Đây là rào chắn quy trình; nếu từ chối, các bài sẽ giữ trạng thái PENDING để bạn tự duyệt)."
+                f"Bạn có đồng ý cho AI trong phiên này đọc và sàng lọc {l4_ready} bài toàn văn "
+                "đủ điều kiện chia sẻ không?"
             ),
             "options": [
                 "Đồng ý cho AI đọc toàn văn để sàng lọc đủ điều kiện",
@@ -216,22 +267,18 @@ def _build_workspace_envelope(
     elif disc_state == DiscoveryState.FULLTEXT_SCREENING:
         next_action = "APPLY_FULLTEXT_SCREENING_DECISIONS"
         next_argv = ["medlit", "list-for-screening", "--workspace", ws_arg, "--stage", "FULLTEXT", "--json"]
-    elif disc_state in {DiscoveryState.AWAITING_USER_REVIEW, DiscoveryState.READY_FOR_LOCK}:
+    elif disc_state in {
+        DiscoveryState.AWAITING_FULLTEXT_SCREENING_CONSENT,
+        DiscoveryState.AWAITING_USER_REVIEW,
+        DiscoveryState.READY_FOR_LOCK,
+    }:
         env_state = EnvelopeState.ASK_USER
         ask_user = {
-            "question": (
-                f"Đã hoàn tất thu thập và dừng bắt buộc tại {disc_state.value}. "
-                f"Hiện còn {p1_unretrieved} bài P1 thiếu toàn văn ({unresolved_p1_cnt} bài P1 chưa xử lý) và {p2_unretrieved} bài P2 thiếu toàn văn. "
-                f"Vui lòng xem báo cáo Excel/HTML tại outputs/, thả PDF trả phí vào inbox/ hoặc chỉ định hướng xử lý."
-            ),
-            "options": [
-                "Đã thả thêm PDF vào inbox/ -> Chạy nhập PDF hàng loạt",
-                "Xem báo cáo bài thiếu và giữ trạng thái chờ ký khóa ở M1b",
-                "Đối chiếu độ phủ với danh sách chuẩn bên ngoài (evaluate-recall)",
-            ],
+            "question": "Bạn muốn xem lại bộ nguồn hay điều chỉnh danh sách tài liệu?",
+            "options": ["Xem lại bộ nguồn", "Điều chỉnh danh sách tài liệu"],
         }
-        next_action = "HUMAN_REVIEW_MISSING_PAPERS"
-        next_argv = ["medlit", "export-missing", "--workspace", ws_arg, "--json"]
+        next_action = "HUMAN_REVIEW_SOURCES"
+        next_argv = []
 
     corpus_vers = list_corpus_versions(ws)
     has_signed = any(v.get("signature_status") == "SIGNED_ED25519" for v in corpus_vers)
@@ -261,7 +308,7 @@ def _build_workspace_envelope(
             "pending_human_confirmation_local": pending_local,
         },
         provider_provenance=prov,
-        payload=payload or {},
+        payload=review if review is not None else payload or {},
         ask_user=ask_user,
         next_action=next_action,
         next_argv=next_argv,
@@ -293,7 +340,10 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_review = sub.add_parser("review", help="Show missing PDFs and review status without exporting full texts")
     p_review.add_argument("--workspace", required=True)
-    p_review.add_argument("--limit", type=int, default=5, choices=range(1, 1001), metavar="1..1000")
+    p_review.add_argument("--limit", type=int, choices=range(1, 1001), metavar="1..1000",
+                          help="Limit the preview (default: list all pending papers)")
+    p_review.add_argument("--proceed-with-available", action="store_true",
+                          help="Show the next step after the user opts to continue. Does not grant consent or accept abstracts.")
     p_review.add_argument("--json", action="store_true", default=True)
 
     # config
@@ -650,7 +700,10 @@ def main(argv: list[str] | None = None) -> int:
                 _emit(_build_workspace_envelope(ws))
 
             elif args.cmd == "review":
-                _emit(_build_workspace_envelope(ws, payload=_review_payload(ws, args.limit)))
+                _emit(_build_workspace_envelope(
+                    ws, review=_review_payload(ws, args.limit),
+                    proceed_with_available=args.proceed_with_available,
+                ))
 
             elif args.cmd == "protocol":
                 if args.prot_cmd == "save":
@@ -982,6 +1035,8 @@ def main(argv: list[str] | None = None) -> int:
                     paper.user_priority_override = PriorityTier(args.priority)
                 if args.p1_resolution:
                     res_enum = P1MissingResolution(args.p1_resolution)
+                    if res_enum == P1MissingResolution.ACCEPT_ABSTRACT_ONLY_WITH_LIMITATION and not paper.abstract.strip():
+                        raise StateTransitionError("Bài này chưa có tóm tắt. Cần bổ sung tài liệu trước khi chọn chỉ dùng tóm tắt.")
                     paper.p1_missing_resolution = res_enum
                     if res_enum == P1MissingResolution.DOWNGRADED_TO_P2:
                         paper.user_priority_override = PriorityTier.P2

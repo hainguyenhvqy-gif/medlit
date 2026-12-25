@@ -682,6 +682,11 @@ def test_agent_safe_export_only_returns_shareable_sources(isolated_env, capsys):
     ws.close()
 
     args = ["list-for-screening", "--workspace", str(folder), "--agent-safe"]
+    assert cli_main(["review", "--workspace", str(folder)]) == 0
+    before = json.loads(capsys.readouterr().out)
+    assert before["next_action"] == "ASK_USER_FOR_FULLTEXT_SCREENING_CONSENT"
+    assert before["payload"]["counts"]["fulltext_shareable"] == 1
+    assert before["payload"]["fulltext_consent"] is None
     assert cli_main(args + ["--stage", "FULLTEXT"]) != 0
     capsys.readouterr()
     assert cli_main(["consent-fulltext-screening", "--workspace", str(folder), "--allow", "true"]) == 0
@@ -699,6 +704,102 @@ def test_agent_safe_export_only_returns_shareable_sources(isolated_env, capsys):
     assert review["counts"]["fulltext"] == 2
     assert review["counts"]["fulltext_shareable"] == 1
     assert "assets" not in review and review["missing"] == []
+
+
+@pytest.mark.parametrize("has_fulltext", [True, False])
+def test_missing_papers_before_consent(isolated_env, capsys, monkeypatch, has_fulltext):
+    from medlit.acquisition import downloader
+    from medlit.domain.models import PaperRecord
+
+    folder = isolated_env["tmp"] / "pdf-review"
+    ws = MedLitWorkspace.init_workspace(folder, slug="pdf-review", title="Synthetic review")
+    ws.save_protocol({"research_question": "How should missing reports be handled?"})
+    ws.transition_discovery_state(DiscoveryState.TITLE_ABSTRACT_SCREENING)
+    for i in range(8):
+        ws.save_paper(PaperRecord(
+            paper_id=f"paper{i}", title=f"Trial {i}", authors=["Lee"], year=2020 + i,
+            priority=PriorityTier.P1 if i in (1, 2) else PriorityTier.P3,
+            abstract="Abstract only" if i else "", pmid=str(10000 + i),
+            doi=f"10.1000/trial.{i}" if i in (2, 6) else None, priority_rationale="Relevant outcome",
+            metadata_verification_status=MetadataVerificationStatus.VERIFIED_ACADEMIC,
+            screening_stage=ScreeningStage.TITLE_ABSTRACT,
+            screening_decision=ScreeningDecision.EXCLUDED if i == 7 else ScreeningDecision.INCLUDED,
+        ))
+    if has_fulltext:
+        ws.save_paper(PaperRecord(
+            paper_id="complete", title="Article with full text",
+            metadata_verification_status=MetadataVerificationStatus.VERIFIED_ACADEMIC,
+            evidence_access_level=EvidenceAccessLevel.L4_FULLTEXT_VALIDATED,
+            screening_stage=ScreeningStage.TITLE_ABSTRACT, screening_decision=ScreeningDecision.INCLUDED,
+        ))
+    ws.close()
+    monkeypatch.setattr(downloader, "_try_resolve_pmcid_via_europepmc", lambda *args: [])
+    monkeypatch.setattr(downloader, "_try_fetch_legal_oa_pdf", lambda *args, **kwargs: False)
+
+    def run(cmd, *flags, success=True):
+        rc = cli_main([cmd, "--workspace", str(folder), *flags, "--json"])
+        result = json.loads(capsys.readouterr().out)
+        assert (rc == 0) == success, result
+        return result
+
+    fetched = run("download")
+    assert fetched["ask_user"] is None
+    assert fetched["next_action"] == "REVIEW_MISSING_PDFS"
+    assert fetched["next_argv"][1] == "review"
+    assert run("status")["next_action"] == "REVIEW_MISSING_PDFS"
+    preview = run("review", "--limit", "5")
+    assert preview["payload"]["missing_truncated"]
+    assert len(preview["payload"]["missing"]) == 5
+    assert preview["ask_user"] is None
+    review = run("review")
+    assert review["next_action"] == "AWAIT_USER_PDF_DECISION"
+    assert review["ask_user"] and review["next_argv"] == []
+    payload = review["payload"]
+    assert payload["counts"]["pending_pdf"] == 7
+    assert payload["counts"]["pending_with_abstract"] == 6
+    assert payload["counts"]["pending_without_abstract"] == 1
+    assert payload["pending_by_priority"] == {"P1": 2, "P2": 0, "P3": 5, "P4": 0}
+    assert not payload["missing_truncated"]
+    rows = payload["missing"]
+    assert [p["number"] for p in rows] == list(range(1, 8))
+    assert [p["paper_id"] for p in rows] == ["paper2", "paper1", "paper6", "paper5", "paper4", "paper3", "paper0"]
+    assert rows[0]["link"] == "https://doi.org/10.1000/trial.2"
+    assert rows[1]["link"] == "https://pubmed.ncbi.nlm.nih.gov/10001/"
+    assert all(p["reason"] and "abstract" not in p and "assets" not in p for p in rows)
+    assert set(payload["exports"]) == {"excel", "dashboard"}
+
+    proceed = run("review", "--proceed-with-available")
+    assert proceed["next_action"] == (
+        "ASK_USER_FOR_FULLTEXT_SCREENING_CONSENT" if has_fulltext else "HUMAN_REVIEW_SOURCES"
+    )
+    assert proceed["revision_id"] == fetched["revision_id"]
+    assert proceed["payload"]["fulltext_consent"] is None
+    assert proceed["payload"]["missing"] == rows
+    run("list-for-screening", "--stage", "FULLTEXT", "--agent-safe", success=False)
+
+    resolution = ["--p1-resolution", "ACCEPT_ABSTRACT_ONLY_WITH_LIMITATION"]
+    run("override-paper", "--paper-id", "paper0", *resolution, success=False)
+    run("override-paper", "--paper-id", rows[0]["paper_id"], *resolution)
+    updated = run("review")["payload"]
+    assert updated["counts"]["kept_as_abstract"] == 1
+    assert updated["counts"]["pending_pdf"] == 6
+    assert updated["missing"][0]["paper_id"] == "paper1"
+    assert all(p["paper_id"] != "paper2" for p in updated["missing"])
+
+    pdf = folder / "inbox" / "provided.pdf"
+    pdf.write_bytes(_make_real_pdf_bytes("Trial 6", "10.1000/trial.6"))
+    imported = run("import-pdfs", "--file", str(pdf))
+    assert imported["payload"]["import_result"]["attached"][0]["paper_id"] == "paper6"
+    assert imported["next_action"] == "REVIEW_MISSING_PDFS"
+    after = run("review")
+    assert after["next_action"] == "AWAIT_USER_PDF_DECISION"
+    assert after["payload"]["counts"]["fulltext"] == 1 + int(has_fulltext)
+    assert after["payload"]["counts"]["pending_pdf"] == 5
+    assert after["payload"]["fulltext_consent"] is None
+    assert all(p["paper_id"] != "paper6" for p in after["payload"]["missing"])
+    assert run("review", "--proceed-with-available")["next_action"] == "ASK_USER_FOR_FULLTEXT_SCREENING_CONSENT"
+    assert run("consent-fulltext-screening", "--allow", "false")["next_action"] == "HUMAN_REVIEW_SOURCES"
+    assert run("review")["payload"]["fulltext_consent"] is False
 
 
 def test_cli_config_prompt_pack_and_agent_relay_override(isolated_env: dict[str, Path]) -> None:

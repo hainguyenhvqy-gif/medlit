@@ -29,6 +29,11 @@ PRIORITY_ORDER = {
 }
 
 
+def missing_sort_key(p: PaperRecord) -> tuple[int, int, str, str]:
+    """Use the same ordering in chat, Excel, CSV and HTML."""
+    return PRIORITY_ORDER.get(p.effective_priority, 9), -(p.year or 0), p.title.lower(), p.paper_id
+
+
 def _missing_papers_sorted(papers: list[PaperRecord]) -> list[PaperRecord]:
     missing = [
         p
@@ -36,13 +41,7 @@ def _missing_papers_sorted(papers: list[PaperRecord]) -> list[PaperRecord]:
         if p.screening_decision != ScreeningDecision.EXCLUDED
         and p.evidence_access_level != EvidenceAccessLevel.L4_FULLTEXT_VALIDATED
     ]
-    missing.sort(
-        key=lambda p: (
-            PRIORITY_ORDER.get(p.effective_priority, 9),
-            -(p.year or 0),
-            p.title.lower(),
-        )
-    )
+    missing.sort(key=missing_sort_key)
     return missing
 
 

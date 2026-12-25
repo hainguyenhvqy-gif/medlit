@@ -6,10 +6,15 @@ Dùng đường dẫn lệnh đã cài trong [SKILL.md](../SKILL.md). Các ví d
 
 ```text
 medlit workspace list --json
-medlit review --workspace "<WS>" --limit 5 --json
+medlit review --workspace "<WS>" --json
 ```
 
-`workspace list` tìm chuyên đề gần đây và trong dự án hiện tại. Có thể thêm `--root "<thư mục>"` cho vị trí người dùng chỉ định. Dùng `payload.counts`, `payload.missing` và `payload.fulltext_consent` từ `review` để trình bày tình trạng. Đọc `pending_pdf` để biết còn bao nhiêu bài người dùng có thể bổ sung và `kept_as_abstract` để biết số bài đã chọn chỉ dùng tóm tắt. Dùng `metadata_status` để nhắc kiểm tra khi DOI và thông tin thư mục chênh lệch.
+`workspace list` tìm chuyên đề gần đây và trong dự án hiện tại. Có thể thêm `--root "<thư mục>"` cho vị trí người dùng chỉ định. Sau khi lấy bài, dùng `review` ngay cả khi người dùng chưa hỏi tiến độ.
+
+- `payload.counts` ghi số bài giữ lại, toàn văn và bài thiếu. Trong số bài thiếu, `kept_as_abstract` là số đã có quyết định chỉ dùng tóm tắt. `pending_pdf` là số còn cần bổ sung, gồm `pending_with_abstract` và `pending_without_abstract`. `payload.pending_by_priority` đếm riêng P1–P4.
+- Khi `next_action` là `REVIEW_MISSING_PDFS`, chạy lệnh `review` ở trên, bỏ `--limit` để lấy đủ. Chỉ dùng `--limit` để xem nhanh. Nếu `missing_truncated` đúng thì còn bài chưa hiển thị.
+- Dùng `payload.missing` làm danh sách trong chat. Giữ liên hệ giữa `number`, `paper_id`, tên bài và `revision_id` của lượt đã hiển thị. Dẫn `link` hoặc `pmc_link` nếu có. Nếu thiếu cả hai, ghi tên chính xác để tìm. Nêu rõ khi `has_abstract` sai, `metadata_status` báo lệch thông tin hoặc `integrity_flags` có đính chính. Cung cấp `payload.exports` và `payload.inbox` cùng danh sách.
+- Khi `next_action` là `AWAIT_USER_PDF_DECISION`, dừng để người dùng gửi PDF, quyết định theo số hoặc chủ động tiếp tục. Nếu họ muốn tiếp tục với các tài liệu đã có, chạy `medlit review --workspace "<WS>" --proceed-with-available --json`. Tùy chọn này chỉ xác định bước kế tiếp, giữ nguyên quyết định từng bài và quyền đọc.
 
 Khi người dùng chỉ rõ bài, xác nhận tên và lấy đúng `paper_id` của dòng tương ứng. Chỉ dùng tóm tắt nếu `has_abstract` đúng. Nếu không có tóm tắt, nêu rõ cần PDF để dùng bài đó.
 
@@ -59,14 +64,15 @@ Có thể lặp `--file` cho nhiều tệp. Nếu ứng dụng chat chỉ gửi 
    medlit screen-apply --workspace "<WS>" --stage TITLE_ABSTRACT --decisions-file "<OUT>/ta_decisions.json" --prompt-file "<OUT>/ta_prompt.txt" --actor-type model --actor-id "<tên AI>" --json
    medlit download --workspace "<WS>" --max-papers 40 --json
    medlit export-missing --workspace "<WS>" --json
+   medlit review --workspace "<WS>" --json
    ```
 
-   Tăng giới hạn tải khi phạm vi yêu cầu nhiều hơn. `list-for-screening` trả các bài chưa được đánh giá ở vòng tóm tắt, nên lặp lại theo lô đến hết phạm vi. Với từng lô, lưu quyết định và prompt riêng. Tóm tắt số tìm thấy, số giữ lại và số có toàn văn. Dẫn vài bài P1/P2 còn thiếu và hai tệp `outputs/missing_papers_report.xlsx`, `outputs/missing_papers_dashboard.html`. Nếu chỉ được yêu cầu tìm và báo bài thiếu, dừng tại đây.
+   Tăng giới hạn tải khi phạm vi yêu cầu nhiều hơn. `list-for-screening` trả các bài chưa được đánh giá ở vòng tóm tắt, nên lặp lại theo lô đến hết phạm vi. Với từng lô, lưu quyết định và prompt riêng. Trình bày danh sách theo mục đầu. Nếu chỉ được yêu cầu tìm và báo bài thiếu, dừng tại đây.
 
 ## Nhận PDF và xin phép đọc
 
 - Chỉ đưa PDF của chuyên đề vào `inbox/` hoặc chỉ định thư mục riêng chứa các tệp người dùng chọn. Chạy `medlit import-pdfs --workspace "<WS>" --dir "<thư mục PDF>" --json`. Nếu nghi ghép nhầm, mở `medlit ui --workspace "<WS>"` để người dùng xác nhận trong giao diện. Với tệp ảnh quét, yêu cầu bản có chữ hoặc OCR hợp lệ trước khi dùng làm nguồn.
-- Khi người dùng đồng ý rõ ràng cho AI hiện tại đọc toàn văn, ghi sự đồng ý bằng `medlit consent-fulltext-screening --workspace "<WS>" --allow true --json` tại bước chờ quyền. Nếu người dùng từ chối, chọn `--allow false` tại bước này. Nếu đã có bản ghi đồng ý, vẫn kiểm tra quyền có bao phủ AI hiện tại và tài liệu mới.
+- Khi đến `ASK_USER_FOR_FULLTEXT_SCREENING_CONSENT`, dùng `payload.counts.fulltext_shareable` từ `review` để nêu số bài được phép chia sẻ. Nếu số này bằng 0, chuyển cho người dùng xem nguồn. Kiểm tra `payload.fulltext_consent` và phạm vi AI, tài liệu đã được đồng ý. Chỉ ghi `medlit consent-fulltext-screening --workspace "<WS>" --allow true --json` nếu người dùng đồng ý rõ ràng. Chỉ ghi `--allow false` khi họ từ chối đọc toàn văn. Nếu họ yêu cầu bổ sung bài, tạm dừng hoặc chưa trả lời, giữ nguyên quyền hiện có.
 - Dùng `list-for-screening --workspace "<WS>" --stage FULLTEXT --agent-safe --limit 15 --output "<OUT>/ft_candidates.json" --json` để lấy đường dẫn PDF/XML trong vault. Sàng lọc theo rubric, chỉ đọc các tệp được liệt kê. Với bài không có tệp có thể đọc, ghi chờ người dùng xem. Lưu prompt và quyết định như vòng tóm tắt, đổi stage thành `FULLTEXT`. Thêm `--more-batches` vào `screen-apply` nếu còn lô sau. Chỉ chuyển sang báo cáo sau khi người dùng xem bộ nguồn và yêu cầu viết.
 
 ## Viết bản nháp trong phiên chat

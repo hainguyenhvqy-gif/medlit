@@ -41,6 +41,8 @@ def guided_page(tmp_path, monkeypatch):
     monkeypatch.setattr(ai_jobs, "invoke", fake_invoke)
     root = tmp_path / "work"
     root.mkdir()
+    # Refuse to drive the UI if discovery can select a pre-existing project.
+    assert web_server.discover_workspaces([root]) == []
     app = web_server.create_app(workspaces_root=root)
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
