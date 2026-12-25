@@ -174,4 +174,3 @@ def source_from_report(report: dict) -> str:
                     locators.append(note["locator"])
             lines.extend([point["text"] + " [" + "; ".join(keys) + "] (" + ", ".join(locators) + ")", ""])
     return "\n".join(lines)
-
